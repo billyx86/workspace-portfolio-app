@@ -20,6 +20,10 @@ Static site — open `index.html` in a browser, or serve the folder:
 npx serve .
 ```
 
+## Deploy
+
+Pushing to `main` publishes the static site via the GitHub Pages workflow (`.github/workflows/pages.yml`), which stages only the site assets into `_site/`. The `og:url` and `og:image` meta tags in `index.html` point at the GitHub Pages URL (`https://billyx86.github.io/workspace-portfolio-app/`), which goes live once merged.
+
 ## Files
 
 | File | Purpose |

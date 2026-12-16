@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -100,4 +100,45 @@ test("index.html: skills renderer targets a real, non-section container", () => 
 
 test("index.html: contact form status is an aria live region", () => {
   assert.match(indexHtml, /id="form-status"[^>]*role="status"/);
+});
+
+const PAGES_BASE = "https://billyx86.github.io/workspace-portfolio-app/";
+
+function metaContent(attr, key) {
+  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(
+    `<meta[^>]*\\b${attr}="${escaped}"[^>]*\\bcontent="([^"]*)"`,
+    "i",
+  );
+  return indexHtml.match(re)?.[1] ?? "";
+}
+
+test("index.html: declares Open Graph and Twitter card metadata", () => {
+  for (const prop of ["og:title", "og:description", "og:type", "og:url", "og:image"]) {
+    const val = metaContent("property", prop).trim();
+    assert.ok(val.length > 0, `missing or empty ${prop}`);
+  }
+  assert.equal(metaContent("name", "twitter:card"), "summary_large_image");
+  assert.ok(
+    metaContent("property", "og:url").startsWith(PAGES_BASE),
+    `og:url must start with ${PAGES_BASE}`,
+  );
+  assert.ok(
+    metaContent("property", "og:image").startsWith(PAGES_BASE),
+    `og:image must start with ${PAGES_BASE}`,
+  );
+});
+
+test("index.html: declares a favicon link with non-empty href", () => {
+  const match = indexHtml.match(/<link[^>]*\brel="icon"[^>]*\bhref="([^"]+)"/i);
+  assert.ok(match && match[1].trim().length > 0, 'missing link rel="icon" with non-empty href');
+});
+
+test("index.html: og:image resolves to a file in the repo root", () => {
+  const ogImage = metaContent("property", "og:image");
+  assert.ok(ogImage.startsWith(PAGES_BASE), `og:image must start with ${PAGES_BASE}`);
+  const relPath = ogImage.slice(PAGES_BASE.length);
+  assert.ok(relPath.length > 0, "og:image path after base must be non-empty");
+  const filePath = join(here, "..", relPath);
+  assert.ok(statSync(filePath).isFile(), `expected ${relPath} to exist in repo root`);
 });

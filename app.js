@@ -67,9 +67,75 @@ export function renderSkillsHtml(list = skills) {
     .join("");
 }
 
-/** First word of the sender's name, for the demo success message. */
+/** First word of a person's name, with a neutral fallback. */
 export function greetingFor(name) {
   return String(name ?? "").trim().split(/\s+/)[0] || "there";
+}
+
+/**
+ * Recipient address for the `mailto:` contact fallback (issue #3).
+ * Placeholder/unconfigured — matches the footer placeholder until Billy
+ * supplies a real address. Set this to the real address before shipping.
+ */
+export const CONTACT_RECIPIENT = "hello@example.com";
+
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const MAX_NAME_LENGTH = 100;
+const MAX_EMAIL_LENGTH = 254;
+const MAX_MESSAGE_LENGTH = 5000;
+
+/**
+ * Validate contact form inputs (issue #3).
+ * Trims all values before checking and returns `{ valid, errors }` with short
+ * user-facing error strings keyed by field name.
+ */
+export function validateContactForm({ name, email, message } = {}) {
+  const cleanName = String(name ?? "").trim();
+  const cleanEmail = String(email ?? "").trim();
+  const cleanMessage = String(message ?? "").trim();
+  const errors = {};
+
+  if (!cleanName) {
+    errors.name = "Please enter your name.";
+  } else if (cleanName.length > MAX_NAME_LENGTH) {
+    errors.name = `Name must be ${MAX_NAME_LENGTH} characters or fewer.`;
+  }
+
+  if (!cleanEmail) {
+    errors.email = "Please enter your email address.";
+  } else if (cleanEmail.length > MAX_EMAIL_LENGTH) {
+    errors.email = `Email must be ${MAX_EMAIL_LENGTH} characters or fewer.`;
+  } else if (!EMAIL_RE.test(cleanEmail)) {
+    errors.email = "Please enter a valid email address.";
+  }
+
+  if (!cleanMessage) {
+    errors.message = "Please enter a message.";
+  } else if (cleanMessage.length > MAX_MESSAGE_LENGTH) {
+    errors.message = `Message must be ${MAX_MESSAGE_LENGTH} characters or fewer.`;
+  }
+
+  return { valid: Object.keys(errors).length === 0, errors };
+}
+
+/**
+ * Build a prefilled `mailto:` href for the contact form (issue #3).
+ * Escapes subject and body via `encodeURIComponent`.
+ * Returns `null` when `recipient` is missing or empty so a broken `mailto:`
+ * with an empty address is never emitted.
+ */
+export function buildMailtoLink({ name, email, message } = {}, recipient) {
+  const to = String(recipient ?? "").trim();
+  if (!to) return null;
+
+  const cleanName = String(name ?? "").trim();
+  const cleanEmail = String(email ?? "").trim();
+  const cleanMessage = String(message ?? "").trim();
+
+  const subject = `Portfolio contact — ${cleanName}`;
+  const body = `From: ${cleanEmail}\n---\n${cleanMessage}`;
+
+  return `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
 function mountSection(id, html) {
@@ -77,18 +143,64 @@ function mountSection(id, html) {
   if (el) el.innerHTML = html;
 }
 
+const CONTACT_FIELDS = ["name", "email", "message"];
+
+function clearFieldErrors(form) {
+  for (const fieldName of CONTACT_FIELDS) {
+    const field = form.elements?.namedItem?.(fieldName);
+    if (field && typeof field.removeAttribute === "function") {
+      field.removeAttribute("aria-invalid");
+      field.removeAttribute("aria-describedby");
+    }
+  }
+}
+
+/**
+ * Wire the contact form to client-side validation and a `mailto:` fallback
+ * (issue #3). On valid submission we do not claim delivery — we announce
+ * "Your mail client is opening…" in the live region and open the mail client.
+ */
 function setupForm() {
   const form = document.getElementById("contact-form");
   const status = document.getElementById("form-status");
   if (!form || !status) return;
   form.addEventListener("submit", (e) => {
     e.preventDefault();
+    clearFieldErrors(form);
+
     const data = new FormData(form);
+    const fields = {
+      name: data.get("name"),
+      email: data.get("email"),
+      message: data.get("message"),
+    };
+
+    const { valid, errors } = validateContactForm(fields);
+    if (!valid) {
+      for (const fieldName of Object.keys(errors)) {
+        const field = form.elements?.namedItem?.(fieldName);
+        if (field && typeof field.setAttribute === "function") {
+          field.setAttribute("aria-invalid", "true");
+          field.setAttribute("aria-describedby", status.id);
+        }
+      }
+      status.hidden = false;
+      status.textContent = `Please check the highlighted fields. ${Object.values(
+        errors,
+      ).join(" ")}`;
+      return;
+    }
+
+    const link = buildMailtoLink(fields, CONTACT_RECIPIENT);
+    if (!link) {
+      status.hidden = false;
+      status.textContent = "Contact form is not configured yet.";
+      return;
+    }
+
     status.hidden = false;
-    status.textContent = `Thanks, ${greetingFor(
-      data.get("name"),
-    )} — message received (demo). I'll get back soon.`;
-    form.reset();
+    status.textContent = "Your mail client is opening…";
+    window.location.href = link;
   });
 }
 

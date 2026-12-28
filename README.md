@@ -9,8 +9,12 @@ A dark, editorial personal portfolio site for **Billy King**.
 - Selected work grid (data-driven)
 - About + experience card
 - Skills chips
-- Contact form (client-side demo success state)
+- Contact form (client-side validation + `mailto:` fallback)
 - Responsive layout, noise texture, accent lime on charcoal
+
+## Contact
+
+The contact form opens the visitor's mail client via a prefilled `mailto:` fallback (zero backend) and is intentionally not a fake "received" flow (issue #3). Client-side validation trims all fields and requires a name (<= 100 chars), a valid email address (<= 254 chars), and a message (1–5000 chars) before announcing `"Your mail client is opening…"` and triggering the `mailto:` link. The default recipient (`CONTACT_RECIPIENT` in `app.js`, matching the footer placeholder `hello@example.com`) is a documented placeholder and must be updated to the real address before shipping.
 
 ## Open it
 

@@ -143,7 +143,20 @@ function mountSection(id, html) {
   if (el) el.innerHTML = html;
 }
 
-const CONTACT_FIELDS = ["name", "email", "message"];
+export const CONTACT_FIELDS = ["name", "email", "message"];
+
+/**
+ * Return the first invalid contact-form field in authoring order
+ * (`name` → `email` → `message`), or `null` when none of those fields has an
+ * error (issue #8).
+ */
+export function firstInvalidField(errors) {
+  if (!errors || typeof errors !== "object") return null;
+  for (const fieldName of CONTACT_FIELDS) {
+    if (errors[fieldName]) return fieldName;
+  }
+  return null;
+}
 
 function clearFieldErrors(form) {
   for (const fieldName of CONTACT_FIELDS) {
@@ -155,51 +168,85 @@ function clearFieldErrors(form) {
   }
 }
 
-/**
- * Wire the contact form to client-side validation and a `mailto:` fallback
- * (issue #3). On valid submission we do not claim delivery — we announce
- * "Your mail client is opening…" in the live region and open the mail client.
- */
-function setupForm() {
-  const form = document.getElementById("contact-form");
-  const status = document.getElementById("form-status");
-  if (!form || !status) return;
-  form.addEventListener("submit", (e) => {
-    e.preventDefault();
-    clearFieldErrors(form);
-
+function readContactFields(form) {
+  if (
+    typeof FormData === "function" &&
+    typeof HTMLFormElement !== "undefined" &&
+    form instanceof HTMLFormElement
+  ) {
     const data = new FormData(form);
-    const fields = {
+    return {
       name: data.get("name"),
       email: data.get("email"),
       message: data.get("message"),
     };
+  }
+  return {
+    name: form.elements?.namedItem?.("name")?.value ?? "",
+    email: form.elements?.namedItem?.("email")?.value ?? "",
+    message: form.elements?.namedItem?.("message")?.value ?? "",
+  };
+}
+
+/**
+ * Wire the contact form to client-side validation, invalid-field focus
+ * management (issue #8), and a `mailto:` fallback (issue #3). On valid
+ * submission we do not claim delivery — we announce
+ * "Your mail client is opening…" in the live region and open the mail client.
+ *
+ * Accepts optional `{ form, status }` overrides so unit tests can exercise
+ * the submit handler without a DOM.
+ */
+export function setupForm({ form, status } = {}) {
+  const formEl =
+    form ??
+    (typeof document !== "undefined"
+      ? document.getElementById("contact-form")
+      : null);
+  const statusEl =
+    status ??
+    (typeof document !== "undefined"
+      ? document.getElementById("form-status")
+      : null);
+  if (!formEl || !statusEl) return;
+  formEl.addEventListener("submit", (e) => {
+    e.preventDefault();
+    clearFieldErrors(formEl);
+
+    const fields = readContactFields(formEl);
 
     const { valid, errors } = validateContactForm(fields);
     if (!valid) {
       for (const fieldName of Object.keys(errors)) {
-        const field = form.elements?.namedItem?.(fieldName);
+        const field = formEl.elements?.namedItem?.(fieldName);
         if (field && typeof field.setAttribute === "function") {
           field.setAttribute("aria-invalid", "true");
-          field.setAttribute("aria-describedby", status.id);
+          field.setAttribute("aria-describedby", statusEl.id);
         }
       }
-      status.hidden = false;
-      status.textContent = `Please check the highlighted fields. ${Object.values(
+      statusEl.hidden = false;
+      statusEl.textContent = `Please check the highlighted fields. ${Object.values(
         errors,
       ).join(" ")}`;
+      const firstInvalid = firstInvalidField(errors);
+      if (firstInvalid) {
+        const firstField = formEl.elements?.namedItem?.(firstInvalid);
+        if (firstField && typeof firstField.focus === "function") {
+          firstField.focus();
+        }
+      }
       return;
     }
 
     const link = buildMailtoLink(fields, CONTACT_RECIPIENT);
     if (!link) {
-      status.hidden = false;
-      status.textContent = "Contact form is not configured yet.";
+      statusEl.hidden = false;
+      statusEl.textContent = "Contact form is not configured yet.";
       return;
     }
 
-    status.hidden = false;
-    status.textContent = "Your mail client is opening…";
+    statusEl.hidden = false;
+    statusEl.textContent = "Your mail client is opening…";
     window.location.href = link;
   });
 }

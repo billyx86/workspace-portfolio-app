@@ -38,4 +38,6 @@ Pushing to `main` publishes the static site via the GitHub Pages workflow (`.git
 | `data.js` | Project / experience / skills content |
 | `test/app.test.js` | Unit tests (node:test) |
 
-Created as part of an App Builder workspace connectivity test when local shell/write tools were unavailable — files were written via the GitHub API to `billyx86/workspace-portfolio-app`.
+## About this repo
+
+A dependency-free static personal portfolio site for Billy King built with plain HTML, CSS, and vanilla ES modules. Pure rendering and form-validation helpers are tested directly with Node's built-in `node:test` runner and published automatically to GitHub Pages.

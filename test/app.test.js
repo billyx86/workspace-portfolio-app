@@ -14,6 +14,8 @@ import {
   CONTACT_RECIPIENT,
   validateContactForm,
   buildMailtoLink,
+  firstInvalidField,
+  setupForm,
 } from "../app.js";
 import { projects, experience, skills } from "../data.js";
 
@@ -271,4 +273,155 @@ test("contact form uses a real submission target without fake success claims", (
 
   assert.match(appJs, /\bsetupForm\(\);/, "browser bootstrap must wire setupForm()");
   assert.match(appJs, /window\.location\.href\s*=\s*link/, "setupForm must open the mailto link");
+});
+
+// Issue #8 — move keyboard/screen-reader focus to the first invalid contact-form field.
+function createFakeContactForm(values = {}) {
+  const focusOrder = [];
+  const makeField = (name, value = "") => {
+    const attrs = new Map();
+    return {
+      name,
+      value,
+      attrs,
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+      },
+      removeAttribute(k) {
+        attrs.delete(k);
+      },
+      focus() {
+        focusOrder.push(name);
+      },
+    };
+  };
+
+  const fields = {
+    name: makeField("name", values.name ?? ""),
+    email: makeField("email", values.email ?? ""),
+    message: makeField("message", values.message ?? ""),
+  };
+  const submitButton = {
+    focus() {
+      focusOrder.push("submit");
+    },
+  };
+  const listeners = new Map();
+  const form = {
+    elements: {
+      namedItem(name) {
+        if (name === "submit") return submitButton;
+        return fields[name] ?? null;
+      },
+    },
+    addEventListener(type, fn) {
+      listeners.set(type, fn);
+    },
+  };
+  const status = {
+    id: "form-status",
+    hidden: true,
+    textContent: "",
+    focus() {
+      focusOrder.push("status");
+    },
+  };
+
+  setupForm({ form, status });
+
+  return {
+    form,
+    status,
+    fields,
+    focusOrder,
+    submit() {
+      let prevented = false;
+      const handler = listeners.get("submit");
+      assert.equal(typeof handler, "function", "submit listener must be registered");
+      handler({
+        preventDefault() {
+          prevented = true;
+        },
+      });
+      return { prevented };
+    },
+  };
+}
+
+test("firstInvalidField picks the first invalid field in name -> email -> message order", () => {
+  assert.equal(firstInvalidField({}), null);
+  assert.equal(firstInvalidField(null), null);
+  assert.equal(firstInvalidField(undefined), null);
+  assert.equal(firstInvalidField({ unknown: "ignored" }), null);
+  assert.equal(firstInvalidField({ name: "", email: "Bad email" }), "email");
+  assert.equal(
+    firstInvalidField({ message: "Missing", email: "Invalid", name: "Missing" }),
+    "name",
+  );
+  assert.equal(
+    firstInvalidField({ message: "Missing", email: "Invalid" }),
+    "email",
+  );
+  assert.equal(firstInvalidField({ message: "Missing" }), "message");
+});
+
+test("setupForm focuses name when all contact-form fields are invalid", () => {
+  const ctx = createFakeContactForm({
+    name: "   ",
+    email: "not-an-email",
+    message: "",
+  });
+
+  const { prevented } = ctx.submit();
+  assert.equal(prevented, true);
+  assert.deepEqual(ctx.focusOrder, ["name"]);
+
+  for (const fieldName of ["name", "email", "message"]) {
+    assert.equal(ctx.fields[fieldName].attrs.get("aria-invalid"), "true");
+    assert.equal(
+      ctx.fields[fieldName].attrs.get("aria-describedby"),
+      "form-status",
+    );
+  }
+  assert.equal(ctx.status.hidden, false);
+  assert.match(ctx.status.textContent, /Please check the highlighted fields\./);
+});
+
+test("setupForm focuses email when only email and message are invalid", () => {
+  const ctx = createFakeContactForm({
+    name: "Ada Lovelace",
+    email: "bad-email",
+    message: "   ",
+  });
+
+  const { prevented } = ctx.submit();
+  assert.equal(prevented, true);
+  assert.deepEqual(ctx.focusOrder, ["email"]);
+
+  assert.equal(ctx.fields.name.attrs.has("aria-invalid"), false);
+  assert.equal(ctx.fields.email.attrs.get("aria-invalid"), "true");
+  assert.equal(ctx.fields.email.attrs.get("aria-describedby"), "form-status");
+  assert.equal(ctx.fields.message.attrs.get("aria-invalid"), "true");
+  assert.equal(ctx.fields.message.attrs.get("aria-describedby"), "form-status");
+  assert.equal(ctx.status.hidden, false);
+});
+
+test("setupForm focuses message when only message is invalid and updates on resubmit", () => {
+  const ctx = createFakeContactForm({
+    name: "",
+    email: "ada@example.com",
+    message: "",
+  });
+
+  ctx.submit();
+  assert.deepEqual(ctx.focusOrder, ["name"]);
+  assert.equal(ctx.fields.name.attrs.get("aria-invalid"), "true");
+
+  // Fix name and resubmit: error clears on name and focus advances to message.
+  ctx.fields.name.value = "Ada Lovelace";
+  ctx.submit();
+  assert.deepEqual(ctx.focusOrder, ["name", "message"]);
+  assert.equal(ctx.fields.name.attrs.has("aria-invalid"), false);
+  assert.equal(ctx.fields.name.attrs.has("aria-describedby"), false);
+  assert.equal(ctx.fields.message.attrs.get("aria-invalid"), "true");
 });

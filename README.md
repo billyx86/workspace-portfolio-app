@@ -28,6 +28,8 @@ npx serve .
 
 Pushing to `main` publishes the static site via the GitHub Pages workflow (`.github/workflows/pages.yml`), which stages only the site assets into `_site/`. The `og:url` and `og:image` meta tags in `index.html` point at the GitHub Pages URL (`https://billyx86.github.io/workspace-portfolio-app/`), which goes live once merged.
 
+- A pre-deploy asset smoke check (`npm test`, including `test/assets.test.js`) runs in CI before staging `_site/`, failing the deploy if any local stylesheet, script, or social-image asset referenced by `index.html` is missing.
+
 ## Files
 
 | File | Purpose |
@@ -37,6 +39,7 @@ Pushing to `main` publishes the static site via the GitHub Pages workflow (`.git
 | `app.js` | Rendering + form logic (pure, exported for tests) |
 | `data.js` | Project / experience / skills content |
 | `test/app.test.js` | Unit tests (node:test) |
+| `test/assets.test.js` | Pre-deploy smoke check for assets referenced by `index.html` |
 
 ## About this repo
 
